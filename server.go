@@ -1,0 +1,251 @@
+package main
+
+// The HTTP layer. Security charter (see CLAUDE.md):
+//   1. Binds to 127.0.0.1 only. Never 0.0.0.0, never a hostname.
+//   2. Ephemeral per-launch token, held only in memory and in the URL the
+//      panel opens. Every request needs the right Host header (blocks DNS
+//      rebinding) and the token (X-Panel-Token header, or ?t= for the page).
+//      POSTs must also pass the Origin / Sec-Fetch-Site check and be JSON.
+//      The only unauthenticated routes are /api/ping (returns nothing
+//      secret) and POST /api/reopen (lets a second launch pop the page;
+//      Sec-Fetch-Site-guarded so a web page cannot trigger it).
+//   3. Actions are a fixed allow-list. Nothing from a request ever reaches
+//      a command line.
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed public/index.html
+var pageHTML string
+
+func newToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		fatal(fmt.Sprintf("Could not generate an access token: %v", err))
+	}
+	return hex.EncodeToString(b)
+}
+
+func safeEqual(a, b string) bool {
+	return len(a) == len(b) && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func sendJSON(w http.ResponseWriter, code int, body any) {
+	writeHead(w, "application/json")
+	w.WriteHeader(code)
+	raw, _ := json.Marshal(body)
+	_, _ = w.Write(raw)
+}
+
+func sendHTML(w http.ResponseWriter, code int, body string) {
+	writeHead(w, "text/html")
+	w.WriteHeader(code)
+	_, _ = io.WriteString(w, body)
+}
+
+func writeHead(w http.ResponseWriter, contentType string) {
+	h := w.Header()
+	h.Set("Content-Type", contentType+"; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")
+}
+
+type errBody struct {
+	Error string `json:"error"`
+}
+
+var reopenMu sync.Mutex
+var lastReopen time.Time
+
+// reopenAllowed rate-limits /api/reopen — it is unauthenticated, so a local
+// process must not be able to spawn browser windows in a loop.
+func reopenAllowed() bool {
+	reopenMu.Lock()
+	defer reopenMu.Unlock()
+	if time.Since(lastReopen) < 3*time.Second {
+		return false
+	}
+	lastReopen = time.Now()
+	return true
+}
+
+func actions() map[string]func() {
+	return map[string]func(){
+		"start-vite":  startVite,
+		"stop-vite":   stopVite,
+		"start-caddy": startCaddy,
+		"stop-caddy":  stopCaddy,
+		"start-all": func() {
+			done := make(chan struct{})
+			go func() { startCaddy(); close(done) }()
+			startVite()
+			<-done
+		},
+		"stop-all": func() {
+			done := make(chan struct{})
+			go func() { stopCaddy(); close(done) }()
+			stopVite()
+			<-done
+		},
+		"open-site": func() {
+			openURL("https://" + cfg.DevHost)
+			panel(fmt.Sprintf("Opening https://%s.", cfg.DevHost), "info", false)
+		},
+		"quit": func() { shutdown("quit from the page") },
+	}
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			panel(fmt.Sprintf("Request error: %v", rec), "error", false)
+			sendJSON(w, 500, errBody{"internal error"})
+		}
+	}()
+
+	allowedHosts := map[string]bool{
+		fmt.Sprintf("127.0.0.1:%d", cfg.PanelPort): true,
+		fmt.Sprintf("localhost:%d", cfg.PanelPort): true,
+	}
+	allowedOrigins := map[string]bool{
+		fmt.Sprintf("http://127.0.0.1:%d", cfg.PanelPort): true,
+		fmt.Sprintf("http://localhost:%d", cfg.PanelPort): true,
+	}
+
+	// 1) Host header must be us (blocks DNS rebinding).
+	if !allowedHosts[r.Host] {
+		sendJSON(w, 421, errBody{"wrong host"})
+		return
+	}
+
+	// 2) Unauthenticated, secret-free liveness ping (lets a second launch find us).
+	if r.Method == "GET" && r.URL.Path == "/api/ping" {
+		sendJSON(w, 200, map[string]string{"app": appID})
+		return
+	}
+
+	// 2b) Reopen: a second launch asks the running panel to open its own page.
+	// No token (the second launch cannot know it), but Sec-Fetch-Site-guarded
+	// so no web page can trigger it, and it does nothing but open the browser.
+	if r.Method == "POST" && r.URL.Path == "/api/reopen" {
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "none" {
+			sendJSON(w, 403, errBody{"cross-site request"})
+			return
+		}
+		if !reopenAllowed() {
+			sendJSON(w, 200, map[string]bool{"ok": true}) // recently reopened — do not spawn another browser
+			return
+		}
+		openPanel()
+		panel("Reopening the panel page (second launch).", "info", false)
+		sendJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+
+	// 3) The page itself: token in the query string.
+	if r.Method == "GET" && r.URL.Path == "/" {
+		if !safeEqual(r.URL.Query().Get("t"), token) {
+			sendHTML(w, 403, fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>Local dev</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#171a1f"><h1 style="font-size:1.25rem">This link is missing its access key</h1><p>Open the panel from the link printed in its terminal window (it looks like <code>http://127.0.0.1:%d/?t=…</code>), or run <strong>pilotlamp</strong> again.</p></body>`, cfg.PanelPort))
+			return
+		}
+		sendHTML(w, 200, pageHTML)
+		return
+	}
+
+	// 4) API: token header on everything.
+	if !safeEqual(r.Header.Get("X-Panel-Token"), token) {
+		sendJSON(w, 401, errBody{"missing or wrong token"})
+		return
+	}
+
+	if r.Method == "GET" && r.URL.Path == "/api/status" {
+		sendJSON(w, 200, fullStatus())
+		return
+	}
+
+	if r.Method == "GET" && r.URL.Path == "/api/sessions" {
+		sendJSON(w, 200, sessions())
+		return
+	}
+
+	if r.Method == "GET" && r.URL.Path == "/api/logs" {
+		source := r.URL.Query().Get("source")
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		switch source {
+		case "vite", "panel":
+			ringFor := map[string]*ring{"vite": viteLog, "panel": panelLog}[source]
+			sendJSON(w, 200, map[string]any{"items": ringFor.since(since), "latest": ringFor.latest()})
+		case "caddy":
+			tail := readTail(cfg.CaddyLog, 65536, 300)
+			out := map[string]any{"file": cfg.CaddyLog}
+			if tail.Error != "" {
+				out["error"] = tail.Error
+			} else {
+				out["lines"] = tail.Lines
+			}
+			sendJSON(w, 200, out)
+		default:
+			sendJSON(w, 400, errBody{"unknown log source"})
+		}
+		return
+	}
+
+	if r.Method == "POST" && r.URL.Path == "/api/action" {
+		// 5) Same-origin only, JSON only, fixed action names only.
+		if origin := r.Header.Get("Origin"); origin != "" && !allowedOrigins[origin] {
+			sendJSON(w, 403, errBody{"wrong origin"})
+			return
+		}
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			sendJSON(w, 403, errBody{"cross-site request"})
+			return
+		}
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			sendJSON(w, 415, errBody{"send JSON"})
+			return
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if err != nil {
+			sendJSON(w, 400, errBody{"body too large"})
+			return
+		}
+		var body struct {
+			Action string `json:"action"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			sendJSON(w, 400, errBody{"bad JSON"})
+			return
+		}
+		act, ok := actions()[body.Action]
+		if !ok {
+			sendJSON(w, 400, errBody{"unknown action"})
+			return
+		}
+		go func(name string) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					panel(fmt.Sprintf("%s failed: %v", name, rec), "error", true)
+				}
+			}()
+			act()
+		}(body.Action)
+		sendJSON(w, 202, map[string]any{"ok": true, "action": body.Action})
+		return
+	}
+
+	sendJSON(w, 404, errBody{"not found"})
+}

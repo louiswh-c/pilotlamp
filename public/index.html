@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Local dev panel</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #E7E9E4;        /* enclosure */
+    --card: #F8F9F6;      /* panel face */
+    --card-2: #EEF0EB;
+    --line: #CDD2CA;
+    --ink: #171A1F;
+    --ink-2: #4C5461;
+    --ink-3: #7C8391;
+    --accent: #2F6FD6;
+    --accent-ink: #FFFFFF;
+    --ok: #1E9E5A;
+    --busy: #D99A1E;
+    --off: #A0A7B2;
+    --warn: #C7781A;
+    --err: #D43B2F;
+    --sans: Inter, "Helvetica Neue", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --radius: 14px;
+    --shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 1px 2px rgba(23,26,31,.08), 0 8px 24px rgba(23,26,31,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171B; --card: #1E2126; --card-2: #24282E; --line: #30353D;
+      --ink: #ECEEF1; --ink-2: #B3B9C4; --ink-3: #7C8391;
+      --accent: #5B8FE6; --off: #5C636E;
+      --shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; }
+  button:focus-visible, .seg button:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: .86em; }
+
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; }
+
+  /* Header */
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; flex-direction: column; gap: 2px; }
+  .brand .name { font-weight: 700; font-size: 22px; letter-spacing: -.02em; line-height: 1; }
+  .brand .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+  .seg { display: inline-flex; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-weight: 500; }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(23,26,31,.12); }
+  .mode-caption { color: var(--ink-3); font-size: 13px; margin: -8px 0 18px; }
+
+  /* Summary strip */
+  .summary { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); margin-bottom: 14px; }
+  .summary .text { font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
+  .summary .sub { color: var(--ink-3); font-size: 13px; }
+  .offline { display: none; margin-bottom: 14px; padding: 12px 16px; border-radius: 10px; background: #FBE9E7; color: #7A231B; border: 1px solid #F2C9C4; font-weight: 500; }
+  .offline.show { display: block; }
+
+  /* Lamp — the one signature element */
+  .lamp { --c: var(--off); width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: 0 0 auto; position: relative;
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent), inset 0 -2px 3px rgba(0,0,0,.18), inset 0 1px 1px rgba(255,255,255,.5); }
+  .lamp.big { width: 18px; height: 18px; }
+  .lamp[data-level="ok"] { --c: var(--ok); }
+  .lamp[data-level="busy"] { --c: var(--busy); animation: pulse 1.1s ease-in-out infinite; }
+  .lamp[data-level="warn"] { --c: var(--warn); }
+  .lamp[data-level="error"] { --c: var(--err); }
+  .lamp[data-level="off"] { --c: var(--off); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 8%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .lamp[data-level="busy"] { animation: none; } }
+
+  /* Channels */
+  .channels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .channels { grid-template-columns: 1fr; } }
+  .channel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .channel .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .channel .title { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .channel .port { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .channel .state { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+  .channel .state .word { font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+  .channel .detail { color: var(--ink-2); font-size: 13px; line-height: 1.4; min-height: 0; overflow-wrap: anywhere; }
+  .channel .detail.err { color: var(--err); }
+  .channel .detail:empty { display: none; }
+
+  /* Toggle button — reads like a rocker: coloured edge shows the live state */
+  .toggle { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); cursor: pointer; font-weight: 600; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 10px; position: relative; overflow: hidden; }
+  .toggle::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--off); }
+  .toggle[data-live="on"]::before { background: var(--ok); }
+  .toggle[data-live="busy"]::before { background: var(--busy); }
+  .toggle[data-live="error"]::before { background: var(--err); }
+  .toggle:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ink) 25%, var(--line)); }
+  .toggle:disabled { cursor: default; color: var(--ink-3); }
+  .toggle .hint { font-weight: 400; color: var(--ink-3); font-size: 12px; font-family: var(--mono); }
+
+  /* Actions row */
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .actions { grid-template-columns: 1fr; } }
+  .btn { padding: 14px 16px; border-radius: 12px; border: 1px solid transparent; cursor: pointer; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.primary[data-intent="stop"] { background: var(--ink); color: var(--bg); }
+  .btn.primary:disabled { background: var(--off); color: #fff; cursor: default; }
+  .btn.secondary { background: var(--card); color: var(--ink); border-color: var(--line); box-shadow: var(--shadow); }
+  .btn.secondary:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--line)); }
+  .site-hint { grid-column: 1 / -1; color: var(--ink-3); font-size: 13px; margin-top: -6px; }
+  .site-hint:empty { display: none; }
+
+  /* Checks */
+  .checks { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px 16px; margin-bottom: 14px; }
+  .checks h2, .logs h2 { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 10px 0 4px; font-weight: 500; }
+  .check { display: grid; grid-template-columns: 14px 190px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .check:first-of-type { border-top: 0; }
+  .check .lamp { top: 2px; width: 10px; height: 10px; box-shadow: none; }
+  .check .label { font-weight: 600; }
+  .check .value { color: var(--ink-2); overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .check { grid-template-columns: 14px 1fr; } .check .value { grid-column: 2; } }
+
+  /* Logs */
+  .logs { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px 16px 14px; margin-bottom: 14px; }
+  .logs .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .tabs { display: inline-flex; gap: 2px; background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .tab { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+  .tab[aria-pressed="true"] { background: var(--card); color: var(--ink); }
+  .logs .meta { color: var(--ink-3); font-size: 12px; font-family: var(--mono); }
+  .log-body { margin-top: 10px; height: 320px; overflow: auto; background: #101216; color: #D6DAE0; border-radius: 10px; padding: 10px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .log-body .l { display: block; }
+  .log-body .l.warn { color: #F2C66D; }
+  .log-body .l.error { color: #FF8B7E; }
+  .log-body .l.ok { color: #7EDCA2; }
+  .log-body .t { color: #6B7280; margin-right: 8px; }
+  .log-body .empty { color: #6B7280; }
+
+  footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--ink-3); font-size: 12px; margin-top: 8px; }
+  footer button { border: 0; background: none; padding: 0; color: var(--ink-3); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: 12px; }
+  footer button:hover { color: var(--err); }
+
+  /* Toasts */
+  .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); z-index: 10; }
+  .toast { background: var(--ink); color: var(--bg); padding: 10px 14px 10px 16px; border-radius: 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.25); cursor: pointer; border-left: 4px solid var(--ink-3); overflow-wrap: anywhere; }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.warn { border-left-color: var(--busy); }
+  .toast.error { border-left-color: var(--err); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <span class="eyebrow">Local dev</span>
+      <span class="name" id="brandName">Local dev</span>
+    </div>
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" data-mode="simple">Simple</button>
+      <button type="button" data-mode="status">Status</button>
+      <button type="button" data-mode="logs">Logs</button>
+      <button type="button" data-mode="sessions">Sessions</button>
+    </div>
+  </header>
+  <p class="mode-caption" id="modeCaption"></p>
+
+  <div class="offline" id="offline">The panel isn't answering. Is its terminal window still open? Run <strong>pilotlamp</strong> to relaunch it.</div>
+
+  <section class="summary" aria-live="polite">
+    <span class="lamp big" id="sumLamp" data-level="off"></span>
+    <div>
+      <div class="text" id="sumText">Connecting…</div>
+      <div class="sub" id="sumSub"></div>
+    </div>
+  </section>
+
+  <section class="channels">
+    <article class="channel" id="ch-vite">
+      <div class="head"><span class="title">Vite</span><span class="port" id="vitePort"></span></div>
+      <div class="state"><span class="lamp" id="viteLamp" data-level="off"></span><span class="word" id="viteWord">—</span></div>
+      <div class="detail" id="viteDetail"></div>
+      <button type="button" class="toggle" id="viteBtn" data-live="off" data-action="start-vite"><span>Start Vite</span><span class="hint"></span></button>
+    </article>
+    <article class="channel" id="ch-caddy">
+      <div class="head"><span class="title">Caddy</span><span class="port" id="caddyPort"></span></div>
+      <div class="state"><span class="lamp" id="caddyLamp" data-level="off"></span><span class="word" id="caddyWord">—</span></div>
+      <div class="detail" id="caddyDetail"></div>
+      <button type="button" class="toggle" id="caddyBtn" data-live="off" data-action="start-caddy"><span>Start Caddy</span><span class="hint"></span></button>
+    </article>
+  </section>
+
+  <section class="actions">
+    <button type="button" class="btn primary" id="allBtn" data-action="start-all" data-intent="start">Start everything</button>
+    <button type="button" class="btn secondary" id="openBtn" data-action="open-site">Open site ↗</button>
+    <div class="site-hint" id="siteHint"></div>
+  </section>
+
+  <section class="checks" id="checks">
+    <h2>Pre-flight checks</h2>
+    <div id="checkList"></div>
+  </section>
+
+  <section class="checks" id="sessions">
+    <h2>Claude Code sessions</h2>
+    <div id="claudeList"></div>
+    <h2>Cursor</h2>
+    <div id="cursorList"></div>
+    <h2>Other local servers</h2>
+    <div id="otherList"></div>
+  </section>
+
+  <section class="logs" id="logs">
+    <div class="bar">
+      <div>
+        <h2 style="margin-bottom:6px">Logs</h2>
+        <div class="tabs" role="group" aria-label="Log source">
+          <button type="button" class="tab" data-tab="vite">Vite</button>
+          <button type="button" class="tab" data-tab="caddy">Caddy</button>
+          <button type="button" class="tab" data-tab="panel">Panel</button>
+        </div>
+      </div>
+      <span class="meta" id="logMeta"></span>
+    </div>
+    <div class="log-body" id="logBody" aria-live="off"></div>
+  </section>
+
+  <footer>
+    <span id="footLeft"></span>
+    <button type="button" id="quitBtn" title="Stops Vite and Caddy, then closes the panel">Quit panel (stops both)</button>
+  </footer>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get('t') || '';
+
+  const MODES = {
+    simple: 'Buttons only. You\'ll get a notification if something fails.',
+    status: 'Live state of each part, plus the pre-flight checks.',
+    logs:   'Everything in Status, plus the raw output from Vite, Caddy and this panel.',
+    sessions: 'Claude Code and Cursor sessions on this Mac, and the local servers each one holds open.'
+  };
+  let mode = localStorage.getItem('cdp-mode');
+  if (!MODES[mode]) mode = 'simple';
+
+  let status = null;
+  let online = true;
+  let lastPanelSeen = null;   // toast only events that happen after the page loaded
+  let logTab = localStorage.getItem('cdp-logtab') || 'vite';
+  let viteSeen = 0;
+  const viteLines = [];
+  let autoscroll = true;
+  const clickLock = new Map(); // action → until timestamp
+
+  // ---- API ---------------------------------------------------------------
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      ...opts,
+      headers: { 'X-Panel-Token': token, ...(opts.headers || {}) },
+      cache: 'no-store'
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+  const act = (action) => api('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+
+  // ---- Rendering helpers -------------------------------------------------
+  const WORD = {
+    stopped: 'Stopped', starting: 'Starting…', installing: 'Installing…', running: 'Running',
+    stopping: 'Stopping…', failed: 'Failed', external: 'Running · started elsewhere',
+    conflict: 'Port in use', degraded: 'Running · not serving'
+  };
+  const LEVEL = {
+    stopped: 'off', starting: 'busy', installing: 'busy', stopping: 'busy', running: 'ok',
+    failed: 'error', external: 'ok', conflict: 'error', degraded: 'warn'
+  };
+  const BUSY = new Set(['starting', 'installing', 'stopping']);
+  const UP = new Set(['running', 'external']);
+  const BAD = new Set(['failed', 'conflict', 'degraded']);
+
+  function ago(since) {
+    if (!since) return '';
+    const s = Math.max(0, Math.round((Date.now() - since) / 1000));
+    if (s < 60) return `${s}s`;
+    if (s < 3600) return `${Math.floor(s / 60)}m`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+    return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+  }
+
+  function renderChannel(name, st, verb) {
+    const lamp = $(`${name}Lamp`), word = $(`${name}Word`), detail = $(`${name}Detail`), btn = $(`${name}Btn`);
+    lamp.dataset.level = LEVEL[st.phase] || 'off';
+    word.textContent = WORD[st.phase] || st.phase;
+    const showDetail = mode !== 'simple' || BAD.has(st.phase) || BUSY.has(st.phase);
+    detail.textContent = showDetail ? (st.detail || '') : '';
+    detail.classList.toggle('err', BAD.has(st.phase));
+
+    const up = UP.has(st.phase) || st.phase === 'degraded';
+    const label = btn.firstElementChild, hint = btn.lastElementChild;
+    if (BUSY.has(st.phase)) {
+      btn.disabled = true;
+      btn.dataset.live = 'busy';
+      label.textContent = WORD[st.phase];
+      hint.textContent = '';
+    } else {
+      btn.disabled = false;
+      btn.dataset.live = up ? 'on' : (st.phase === 'conflict' ? 'error' : 'off');
+      btn.dataset.action = up ? `stop-${name}` : `start-${name}`;
+      label.textContent = `${up ? 'Stop' : 'Start'} ${verb}`;
+      hint.textContent = up && st.since && mode !== 'simple' ? `up ${ago(st.since)}` : (st.pid && mode !== 'simple' ? `pid ${st.pid}` : '');
+    }
+    if (btn.disabled === false && clickLock.get(btn.dataset.action) > Date.now()) btn.disabled = true;
+  }
+
+  function renderChecks(checks) {
+    const list = $('checkList');
+    list.textContent = '';
+    for (const c of checks) {
+      const row = document.createElement('div');
+      row.className = 'check';
+      const lamp = document.createElement('span');
+      lamp.className = 'lamp';
+      lamp.dataset.level = c.ok ? 'ok' : 'warn';
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = c.label;
+      const value = document.createElement('span');
+      value.className = 'value';
+      value.textContent = c.detail;
+      row.append(lamp, label, value);
+      list.append(row);
+    }
+  }
+
+  function render() {
+    for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    $('modeCaption').textContent = MODES[mode];
+    $('checks').classList.toggle('hidden', mode !== 'status');
+    $('logs').classList.toggle('hidden', mode !== 'logs');
+    $('sessions').classList.toggle('hidden', mode !== 'sessions');
+    if (!status) return;
+
+    const { vite, caddy, site, summary, config } = status;
+    $('brandName').textContent = config.brand || 'Local dev';
+    document.title = `${config.brand || 'Local dev'} · local dev`;
+    $('vitePort').textContent = `127.0.0.1:${config.vitePort}`;
+    $('caddyPort').textContent = `:${config.caddyPort} → ${config.devHost}`;
+    $('sumLamp').dataset.level = summary.level;
+    $('sumText').textContent = summary.text;
+    $('sumSub').textContent = mode === 'simple' ? '' : (summary.level === 'ok' ? '' : site.detail);
+    renderChannel('vite', vite, 'Vite');
+    renderChannel('caddy', caddy, 'Caddy');
+
+    const anyBusy = BUSY.has(vite.phase) || BUSY.has(caddy.phase);
+    const anyUp = UP.has(vite.phase) || caddy.phase === 'running' || caddy.phase === 'degraded';
+    const all = $('allBtn');
+    all.disabled = anyBusy || (clickLock.get(all.dataset.action) > Date.now());
+    all.dataset.intent = anyUp ? 'stop' : 'start';
+    all.dataset.action = anyUp ? 'stop-all' : 'start-all';
+    all.textContent = anyBusy ? 'Working…' : (anyUp ? 'Stop everything' : 'Start everything');
+
+    $('openBtn').textContent = `Open ${config.devHost} ↗`;
+    $('siteHint').textContent = mode === 'simple' || site.state === 'ok' ? '' : `Site: ${site.detail}`;
+
+    if (mode === 'status') renderChecks(status.checks);
+    $('footLeft').textContent = `Panel on 127.0.0.1:${config.panelPort} · settings in config.json · repo ${config.repoDir}`;
+  }
+
+  // ---- Sessions ----------------------------------------------------------
+  let sessionsData = null;
+  function sessionRow(level, label, value) {
+    const row = document.createElement('div');
+    row.className = 'check';
+    const lamp = document.createElement('span');
+    lamp.className = 'lamp';
+    lamp.dataset.level = level;
+    const l = document.createElement('span');
+    l.className = 'label';
+    l.textContent = label;
+    const v = document.createElement('span');
+    v.className = 'value';
+    v.textContent = value;
+    row.append(lamp, l, v);
+    return row;
+  }
+  const portText = (p) => `:${p.port} ${p.cmd}${p.cwd ? ` in ${p.cwd}` : ''}`;
+  function renderSessions() {
+    if (!sessionsData) return;
+    const cl = $('claudeList');
+    cl.textContent = '';
+    for (const s of sessionsData.claude) {
+      let meta;
+      if (s.running) {
+        meta = `Running · pid ${s.pid} · up ${ago(s.started)}`;
+        if (s.note) meta += ` · ${s.note}`;
+      } else {
+        meta = s.lastActive ? `Not running · last active ${new Date(s.lastActive).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not running';
+      }
+      if (s.ports.length) meta += ` · serving ${s.ports.map(portText).join(' · ')}`;
+      cl.append(sessionRow(s.running ? 'ok' : 'off', s.project, meta));
+    }
+    if (!sessionsData.claude.length) cl.append(sessionRow('off', 'None', 'No Claude Code sessions found.'));
+
+    const cu = $('cursorList');
+    cu.textContent = '';
+    const c = sessionsData.cursor;
+    let cmeta = c.running ? `Running · up ${ago(c.started)}` : 'Not running';
+    if (c.running && c.sessions) cmeta += ` · hosting ${c.sessions} Claude Code session${c.sessions > 1 ? 's' : ''}`;
+    if (c.ports.length) cmeta += ` · serving ${c.ports.map(portText).join(' · ')}`;
+    cu.append(sessionRow(c.running ? 'ok' : 'off', 'Cursor', cmeta));
+
+    const ot = $('otherList');
+    ot.textContent = '';
+    for (const p of sessionsData.others) {
+      ot.append(sessionRow('warn', `:${p.port}`, `${p.cmd} (pid ${p.pid}${p.cwd ? `, ${p.cwd}` : ''}) — not started by this panel, Claude Code or Cursor; possibly left over`));
+    }
+    if (!sessionsData.others.length) ot.append(sessionRow('ok', 'None', 'No stray local servers listening.'));
+  }
+  async function refreshSessions() {
+    try {
+      sessionsData = await api('/api/sessions');
+      renderSessions();
+    } catch (_) { /* offline banner covers it */ }
+  }
+
+  // ---- Toasts ------------------------------------------------------------
+  function toast(text, level = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast ${level}`;
+    el.textContent = text;
+    el.addEventListener('click', () => el.remove());
+    $('toasts').append(el);
+    const ttl = level === 'error' ? 0 : level === 'warn' ? 8000 : 3500;
+    if (ttl) setTimeout(() => el.remove(), ttl);
+    while ($('toasts').children.length > 5) $('toasts').firstElementChild.remove();
+  }
+
+  // ---- Polling -----------------------------------------------------------
+  let pollTimer = null;
+  async function tick() {
+    clearTimeout(pollTimer);
+    try {
+      status = await api('/api/status');
+      if (!online) { online = true; $('offline').classList.remove('show'); }
+      render();
+      if (mode === 'sessions') refreshSessions(); // server caches, so polling is cheap
+      if (lastPanelSeen === null) {
+        lastPanelSeen = status.panelLatest;
+      } else if (status.panelLatest > lastPanelSeen) {
+        const r = await api(`/api/logs?source=panel&since=${lastPanelSeen}`);
+        for (const e of r.items) if (e.level !== 'info' || /^(Opening|pnpm-lock|macOS is asking)/.test(e.text)) toast(e.text, e.level);
+        lastPanelSeen = r.latest;
+      }
+    } catch (e) {
+      if (online) { online = false; $('offline').classList.add('show'); }
+    }
+    const busy = status && (BUSY.has(status.vite.phase) || BUSY.has(status.caddy.phase));
+    pollTimer = setTimeout(tick, !online ? 2500 : busy ? 700 : 1500);
+  }
+
+  // ---- Logs --------------------------------------------------------------
+  function fmtTime(t) { return new Date(t).toLocaleTimeString('en-GB'); }
+  function lineEl(text, level, t) {
+    const l = document.createElement('span');
+    l.className = `l ${level || ''}`;
+    if (t) {
+      const ts = document.createElement('span');
+      ts.className = 't';
+      ts.textContent = fmtTime(t);
+      l.append(ts);
+    }
+    l.append(document.createTextNode(text));
+    return l;
+  }
+  function setLogTab(tab) {
+    logTab = tab;
+    localStorage.setItem('cdp-logtab', tab);
+    for (const b of document.querySelectorAll('.tab')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+    $('logBody').textContent = '';
+    if (tab === 'vite') { viteSeen = 0; viteLines.length = 0; }
+    autoscroll = true;
+    refreshLogs(true);
+  }
+  let logTimer = null;
+  async function refreshLogs(force) {
+    clearTimeout(logTimer);
+    if (mode === 'logs' || force) {
+      const body = $('logBody');
+      const stick = autoscroll;
+      try {
+        if (logTab === 'vite') {
+          const r = await api(`/api/logs?source=vite&since=${viteSeen}`);
+          for (const e of r.items) { viteLines.push(e); body.append(lineEl(e.text, e.level)); }
+          viteSeen = r.latest;
+          while (body.children.length > 1000) body.firstElementChild.remove();
+          $('logMeta').textContent = viteLines.length ? `${viteLines.length} lines` : '';
+          if (!body.children.length) body.innerHTML = '<span class="empty">Nothing yet — start Vite to see its output here.</span>';
+          else if (body.firstElementChild.classList.contains('empty') && body.children.length > 1) body.firstElementChild.remove();
+        } else if (logTab === 'caddy') {
+          const r = await api('/api/logs?source=caddy');
+          body.textContent = '';
+          $('logMeta').textContent = r.file || '';
+          if (r.error) body.append(lineEl(r.error, 'warn'));
+          else if (!r.lines.length) body.append(lineEl('Log file is empty.', ''));
+          else for (const line of r.lines) body.append(lineEl(line, /error|panic/i.test(line) ? 'error' : /warn/i.test(line) ? 'warn' : ''));
+        } else {
+          const r = await api('/api/logs?source=panel&since=0');
+          body.textContent = '';
+          $('logMeta').textContent = `${r.items.length} events`;
+          for (const e of r.items) body.append(lineEl(e.text, e.level, e.t));
+        }
+      } catch (_) { /* offline banner covers it */ }
+      if (stick) body.scrollTop = body.scrollHeight;
+    }
+    logTimer = setTimeout(() => refreshLogs(false), 1000);
+  }
+  $('logBody').addEventListener('scroll', (e) => {
+    const b = e.target;
+    autoscroll = b.scrollHeight - b.scrollTop - b.clientHeight < 24;
+  });
+
+  // ---- Wiring ------------------------------------------------------------
+  document.addEventListener('click', async (e) => {
+    const modeBtn = e.target.closest('.seg button');
+    if (modeBtn) {
+      mode = modeBtn.dataset.mode;
+      localStorage.setItem('cdp-mode', mode);
+      render();
+      if (mode === 'logs') refreshLogs(true);
+      if (mode === 'sessions') refreshSessions();
+      return;
+    }
+    const tab = e.target.closest('.tab');
+    if (tab) return setLogTab(tab.dataset.tab);
+    const btn = e.target.closest('[data-action]');
+    if (!btn || btn.disabled) return;
+    const action = btn.dataset.action;
+    if (action === 'quit' && !confirm('Stop Vite and Caddy, then close the panel?')) return;
+    clickLock.set(action, Date.now() + 1500);
+    btn.disabled = true;
+    try {
+      await act(action);
+      setTimeout(tick, 300);
+    } catch (err) {
+      toast(`Could not send "${action}" to the panel (${err.message}).`, 'error');
+      btn.disabled = false;
+    }
+  });
+  $('quitBtn').dataset.action = 'quit';
+  setInterval(() => { if (status && mode !== 'simple') render(); }, 5000); // keep "up 4m" fresh
+
+  if (!token) {
+    $('sumText').textContent = 'This link is missing its access key';
+    $('sumSub').textContent = 'Open the panel from the link in its terminal window.';
+    $('offline').classList.add('show');
+    render();
+    return;
+  }
+  render();
+  setLogTab(logTab);
+  tick();
+})();
+</script>
+</body>
+</html>
