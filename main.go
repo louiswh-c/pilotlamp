@@ -20,7 +20,7 @@ import (
 )
 
 const appID = "pilotlamp"
-const version = "0.5.0"
+const version = "0.5.1"
 
 var (
 	isMac      = runtime.GOOS == "darwin"
@@ -40,11 +40,11 @@ func panelURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/?t=%s", cfg.PanelPort, token)
 }
 
+// openURL opens url in the user's browser. No -no-browser check here:
+// that flag silences only the automatic open at startup — explicit
+// requests (the page's reopen button, a second launch, the open-site
+// action) must always work.
 func openURL(url string) {
-	if noBrowser {
-		panel(fmt.Sprintf("-no-browser is set — not opening %s.", url), "info", false)
-		return
-	}
 	c := openCommand(url)
 	if c == nil {
 		panel(fmt.Sprintf("Open %s in your browser.", url), "info", false)
@@ -95,7 +95,7 @@ func shutdown(reason string) {
 
 func main() {
 	configPath := flag.String("config", "", "path to config.json (default: $PILOTLAMP_CONFIG, then next to the binary, then ~/.pilotlamp/config.json)")
-	flag.BoolVar(&noBrowser, "no-browser", false, "do not open the browser (print the URL only)")
+	flag.BoolVar(&noBrowser, "no-browser", false, "do not open the browser at startup; explicit opens (the page's button, a second launch, open-site) still work")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -140,7 +140,7 @@ func main() {
 	fmt.Printf("\n%s panel (pilotlamp)\n  %s\n\n  repo      %s\n  pnpm      %s\n  caddy     %s\n  Caddyfile %s\n\nLeave this window open. Ctrl+C stops the panel%s.\n\n",
 		cfg.Brand, panelURL(), cfg.RepoDir, orNotFound(bin.pnpm), orNotFound(bin.caddy), cfg.Caddyfile, stopNote)
 	panel("Panel started.", "info", false)
-	openPanel()
+	openPanel(true)
 
 	srv := &http.Server{Handler: http.HandlerFunc(handler)}
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
@@ -152,9 +152,11 @@ func main() {
 // argv of `open` — any local user can read argv via ps. The browser is
 // handed a user-only (0600) redirect file instead, deleted shortly after,
 // so the token touches disk only transiently and unreadably to others.
-func openPanel() {
-	if noBrowser {
-		openURL(panelURL())
+// auto is true for the unprompted open at startup — the only open that
+// -no-browser suppresses.
+func openPanel(auto bool) {
+	if auto && noBrowser {
+		panel(fmt.Sprintf("-no-browser is set — not opening %s.", panelURL()), "info", false)
 		return
 	}
 	if openCommand(panelURL()) == nil {

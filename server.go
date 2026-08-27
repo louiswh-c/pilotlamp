@@ -159,7 +159,7 @@ func tokenlessPage(stale bool) string {
 		headline = "This link is from an earlier launch"
 		explain = "The panel mints a fresh access key every time it starts, so old links and bookmarks stop working on purpose."
 	}
-	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>%s · local dev</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.25rem">%s</h1><p>%s</p><p><button id="go" style="font:inherit;font-weight:600;padding:12px 20px;border-radius:10px;border:1px solid rgba(127,127,127,.4);background:#2F6FD6;color:#fff;cursor:pointer">Open the panel</button></p><p id="note" style="min-height:1.5em;opacity:.7"></p><p style="font-size:13px;opacity:.7">If nothing happens: the full link is printed in the panel's terminal window (it looks like <code>http://127.0.0.1:%d/?t=…</code>), or run <strong>pilotlamp</strong> again — a second launch reopens the page too.</p><script>document.getElementById('go').addEventListener('click',async()=>{const n=document.getElementById('note');n.textContent='Asking the panel to open a fresh page…';try{const r=await fetch('/api/reopen',{method:'POST'});const j=await r.json();if(j.ok&&j.opened!==false){n.textContent='Done — a fresh page is opening. You can close this tab.';}else if(j.ok){n.textContent='The panel is running with -no-browser — copy the link from its terminal window.';}else{n.textContent='That did not work — use the link from the terminal window.';}}catch(e){n.textContent='Could not reach the panel — is it still running?';}});</script></body>`, html.EscapeString(cfg.Brand), headline, explain, cfg.PanelPort)
+	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>%s · local dev</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.25rem">%s</h1><p>%s</p><p><button id="go" style="font:inherit;font-weight:600;padding:12px 20px;border-radius:10px;border:1px solid rgba(127,127,127,.4);background:#2F6FD6;color:#fff;cursor:pointer">Open the panel</button></p><p id="note" style="min-height:1.5em;opacity:.7"></p><p style="font-size:13px;opacity:.7">If nothing happens: the full link is printed in the panel's terminal window (it looks like <code>http://127.0.0.1:%d/?t=…</code>), or run <strong>pilotlamp</strong> again — a second launch reopens the page too.</p><script>document.getElementById('go').addEventListener('click',async()=>{const n=document.getElementById('note');n.textContent='Asking the panel to open a fresh page…';try{const r=await fetch('/api/reopen',{method:'POST'});const j=await r.json();if(j.ok&&j.opened!==false){n.textContent='Done — a fresh page is opening. You can close this tab.';}else if(j.ok){n.textContent='The panel cannot open a browser from where it runs — copy the full link from its terminal or log.';}else{n.textContent='That did not work — use the link from the terminal window.';}}catch(e){n.textContent='Could not reach the panel — is it still running?';}});</script></body>`, html.EscapeString(cfg.Brand), headline, explain, cfg.PanelPort)
 }
 
 func handler(w http.ResponseWriter, r *http.Request) {
@@ -205,9 +205,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, 200, map[string]bool{"ok": true}) // recently reopened — do not spawn another browser
 			return
 		}
-		openPanel()
-		panel("Reopening the panel page.", "info", false)
-		sendJSON(w, 200, map[string]any{"ok": true, "opened": !noBrowser})
+		canOpen := openCommand(panelURL()) != nil
+		if canOpen {
+			openPanel(false)
+			panel("Reopening the panel page.", "info", false)
+		}
+		sendJSON(w, 200, map[string]any{"ok": true, "opened": canOpen})
 		return
 	}
 
