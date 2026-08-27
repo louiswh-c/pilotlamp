@@ -24,8 +24,10 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
    Origin / `Sec-Fetch-Site` check and be `application/json`. The only
    unauthenticated routes are `GET /api/ping` (returns nothing secret) and
    `POST /api/reopen` (opens the panel's own page; `Sec-Fetch-Site`-guarded
-   so a web page cannot trigger it, and rate-limited so a local process
-   cannot spawn browsers in a loop — do not make it do anything else).
+   so a foreign web page cannot trigger it (same-origin is allowed — the
+   panel's own tokenless 403 page offers a one-click reopen), and
+   rate-limited so a local process cannot spawn browsers in a loop — do
+   not make it do anything else).
 3. Actions are a fixed allow-list (`actions()` in server.go). Never accept a
    command, path, port, or argument from a request. If a new action is
    needed, add a named entry; do not add a generic "run" endpoint.

@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -109,6 +110,20 @@ func actions() map[string]func() {
 	}
 }
 
+// tokenlessPage is what a visitor without a valid access key sees. It
+// explains why (a fresh key is minted each launch) and offers a one-click
+// recovery: ask the running panel to open a fresh, keyed page itself. The
+// key never travels through this unauthenticated route.
+func tokenlessPage(stale bool) string {
+	headline := "This link is missing its access key"
+	explain := "The panel mints a fresh access key every time it starts, so the page only opens from a link that carries it."
+	if stale {
+		headline = "This link is from an earlier launch"
+		explain = "The panel mints a fresh access key every time it starts, so old links and bookmarks stop working on purpose."
+	}
+	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>%s · local dev</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.25rem">%s</h1><p>%s</p><p><button id="go" style="font:inherit;font-weight:600;padding:12px 20px;border-radius:10px;border:1px solid rgba(127,127,127,.4);background:#2F6FD6;color:#fff;cursor:pointer">Open the panel</button></p><p id="note" style="min-height:1.5em;opacity:.7"></p><p style="font-size:13px;opacity:.7">If nothing happens: the full link is printed in the panel's terminal window (it looks like <code>http://127.0.0.1:%d/?t=…</code>), or run <strong>pilotlamp</strong> again — a second launch reopens the page too.</p><script>document.getElementById('go').addEventListener('click',async()=>{const n=document.getElementById('note');n.textContent='Asking the panel to open a fresh page…';try{const r=await fetch('/api/reopen',{method:'POST'});const j=await r.json();if(j.ok&&j.opened!==false){n.textContent='Done — a fresh page is opening. You can close this tab.';}else if(j.ok){n.textContent='The panel is running with -no-browser — copy the link from its terminal window.';}else{n.textContent='That did not work — use the link from the terminal window.';}}catch(e){n.textContent='Could not reach the panel — is it still running?';}});</script></body>`, html.EscapeString(cfg.Brand), headline, explain, cfg.PanelPort)
+}
+
 func handler(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -142,7 +157,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// No token (the second launch cannot know it), but Sec-Fetch-Site-guarded
 	// so no web page can trigger it, and it does nothing but open the browser.
 	if r.Method == "POST" && r.URL.Path == "/api/reopen" {
-		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "none" {
+		// "same-origin" is allowed so the tokenless 403 page's button works —
+		// only a page served by this panel can be same-origin.
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "none" && sfs != "same-origin" {
 			sendJSON(w, 403, errBody{"cross-site request"})
 			return
 		}
@@ -151,15 +168,15 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		openPanel()
-		panel("Reopening the panel page (second launch).", "info", false)
-		sendJSON(w, 200, map[string]bool{"ok": true})
+		panel("Reopening the panel page.", "info", false)
+		sendJSON(w, 200, map[string]any{"ok": true, "opened": !noBrowser})
 		return
 	}
 
 	// 3) The page itself: token in the query string.
 	if r.Method == "GET" && r.URL.Path == "/" {
 		if !safeEqual(r.URL.Query().Get("t"), token) {
-			sendHTML(w, 403, fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>Local dev</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#171a1f"><h1 style="font-size:1.25rem">This link is missing its access key</h1><p>Open the panel from the link printed in its terminal window (it looks like <code>http://127.0.0.1:%d/?t=…</code>), or run <strong>pilotlamp</strong> again.</p></body>`, cfg.PanelPort))
+			sendHTML(w, 403, tokenlessPage(r.URL.Query().Has("t")))
 			return
 		}
 		sendHTML(w, 200, pageHTML)
