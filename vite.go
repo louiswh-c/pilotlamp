@@ -72,14 +72,13 @@ func inspectVite(fresh bool) viteInsp {
 				cmd = h.cmd
 			}
 			vite.mu.Lock()
-			ourPgid := 0
+			ourPid := 0
 			if vite.cmd != nil && vite.cmd.Process != nil {
-				ourPgid = vite.cmd.Process.Pid
+				ourPid = vite.cmd.Process.Pid
 			}
 			vite.mu.Unlock()
-			pgid, _ := strconv.Atoi(psField(h.pid, "pgid"))
 			switch {
-			case ourPgid != 0 && pgid == ourPgid:
+			case ourPid != 0 && inSameTree(h.pid, ourPid):
 				value = viteInsp{kind: "ours", pid: h.pid, cmd: cmd}
 			case viteRe.MatchString(cmd) && strings.Contains(cmd, cfg.RepoDir):
 				value = viteInsp{kind: "external", pid: h.pid, cmd: cmd}
@@ -195,8 +194,7 @@ func startVite() {
 	c := exec.Command(bin.pnpm, cfg.StartScript, "--host", "127.0.0.1", "--port", strconv.Itoa(cfg.VitePort), "--strictPort")
 	c.Dir = cfg.RepoDir
 	c.Env = childEnv(map[string]string{"__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS": cfg.DevHost})
-	// Own process group → Ctrl+C in the panel's terminal does not reach it; we stop it ourselves.
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setDetached(c) // own group — Ctrl+C in the panel's terminal must not reach it
 	stdout, _ := c.StdoutPipe()
 	stderr, _ := c.StderrPipe()
 	if err := c.Start(); err != nil {
@@ -263,9 +261,9 @@ func startVite() {
 	if vite.cmd == c {
 		vite.set("stopping", "Stopping Vite — it never opened its port")
 		vite.mu.Unlock()
-		killGroup(c.Process.Pid, syscall.SIGTERM)
+		killTree(c.Process.Pid, false)
 		time.Sleep(1500 * time.Millisecond)
-		killGroup(c.Process.Pid, syscall.SIGKILL)
+		killTree(c.Process.Pid, true)
 		vite.mu.Lock()
 		vite.set("failed", "Vite did not open its port within 60s — see Logs → Vite")
 		vite.mu.Unlock()
@@ -320,7 +318,7 @@ func stopVite() {
 	if c != nil {
 		vite.set("stopping", "Stopping Vite")
 		vite.mu.Unlock()
-		killGroup(c.Process.Pid, syscall.SIGTERM)
+		killTree(c.Process.Pid, false)
 		for i := 0; i < 20; i++ {
 			time.Sleep(250 * time.Millisecond)
 			vite.mu.Lock()
@@ -330,7 +328,7 @@ func stopVite() {
 				return
 			}
 		}
-		killGroup(c.Process.Pid, syscall.SIGKILL)
+		killTree(c.Process.Pid, true)
 		for i := 0; i < 8; i++ {
 			time.Sleep(250 * time.Millisecond)
 			vite.mu.Lock()

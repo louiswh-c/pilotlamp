@@ -6,6 +6,7 @@ package main
 // lsof and must never gain the power to kill anything.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,70 +75,6 @@ type procRow struct {
 	started   int64
 	command   string
 }
-
-func psSnapshot() map[int]procRow {
-	r := runCmd("ps", []string{"-axo", "pid=,ppid=,etime=,command="}, "", 10*time.Second)
-	out := map[int]procRow{}
-	for _, line := range strings.Split(r.stdout, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
-		}
-		pid, e1 := strconv.Atoi(f[0])
-		ppid, e2 := strconv.Atoi(f[1])
-		if e1 != nil || e2 != nil {
-			continue
-		}
-		out[pid] = procRow{pid: pid, ppid: ppid, started: etimeToStarted(f[2]), command: stripControl(strings.Join(f[3:], " "))}
-	}
-	return out
-}
-
-// etime is [[dd-]hh:]mm:ss
-func etimeToStarted(etime string) int64 {
-	days := 0
-	if i := strings.IndexByte(etime, '-'); i >= 0 {
-		days, _ = strconv.Atoi(etime[:i])
-		etime = etime[i+1:]
-	}
-	parts := strings.Split(etime, ":")
-	secs := 0
-	for _, p := range parts {
-		n, _ := strconv.Atoi(p)
-		secs = secs*60 + n
-	}
-	secs += days * 86400
-	return time.Now().Add(-time.Duration(secs) * time.Second).UnixMilli()
-}
-
-// cwds fetches the working directory of several pids in one lsof call.
-func cwds(pids []int) map[int]string {
-	if len(pids) == 0 {
-		return nil
-	}
-	strs := make([]string, len(pids))
-	for i, p := range pids {
-		strs[i] = strconv.Itoa(p)
-	}
-	r := runCmd("lsof", []string{"-a", "-p", strings.Join(strs, ","), "-d", "cwd", "-Fn"}, "", 10*time.Second)
-	out := map[int]string{}
-	cur := 0
-	for _, line := range strings.Split(r.stdout, "\n") {
-		if len(line) < 2 {
-			continue
-		}
-		switch line[0] {
-		case 'p':
-			cur, _ = strconv.Atoi(line[1:])
-		case 'n':
-			if cur != 0 {
-				out[cur] = line[1:]
-			}
-		}
-	}
-	return out
-}
-
 type listener struct {
 	pid  int
 	port int
@@ -179,14 +116,16 @@ func allListeners() []listener {
 	return out
 }
 
-var claudeCmdRe = regexp.MustCompile(`(^|/)claude( |$)`)
+var claudeCmdRe = regexp.MustCompile(`(?i)(^|[\\/])claude(\.exe|\.cmd)?( |$)`)
 
 func isClaudeCmd(c string) bool { return claudeCmdRe.MatchString(c) }
-func isCursorCmd(c string) bool { return strings.Contains(c, "Cursor.app") }
+func isCursorCmd(c string) bool {
+	return strings.Contains(c, "Cursor.app") || strings.Contains(c, `\Cursor\`)
+}
 func isDevServerCmd(c string) bool {
 	base := c
 	if f := strings.Fields(c); len(f) > 0 {
-		base = filepath.Base(f[0])
+		base = strings.ToLower(strings.TrimSuffix(filepath.Base(f[0]), ".exe"))
 	}
 	switch base {
 	case "node", "npm", "pnpm", "yarn", "bun", "deno", "tsx", "vite", "python", "python3", "go", "ruby":
@@ -294,7 +233,7 @@ func collectSessions() sessionsPayload {
 	for _, l := range listeners {
 		wantCwd = append(wantCwd, l.pid)
 	}
-	dirs := cwds(wantCwd)
+	dirs := procCwds(wantCwd)
 
 	byClaude := map[int][]portInfo{}
 	var others []portInfo
@@ -319,6 +258,9 @@ func collectSessions() sessionsPayload {
 	running := map[string]claudeSession{}
 	for _, pid := range claudePids {
 		project := shortenHome(dirs[pid])
+		if project == "" {
+			project = fmt.Sprintf("(pid %d — working directory unknown)", pid)
+		}
 		note := ""
 		if kind, _ := ancestorKind(ps[pid].ppid, ps, self); kind == "cursor" {
 			note = "inside Cursor"

@@ -66,7 +66,7 @@ func checkSite() siteResult {
 }
 
 func hostsHas(host string) bool {
-	raw, err := os.ReadFile("/etc/hosts")
+	raw, err := os.ReadFile(hostsPath())
 	if err != nil {
 		return false
 	}
@@ -127,7 +127,7 @@ func runChecks() []check {
 		{ID: "caddy", Label: "Caddy", OK: bin.caddy != "", Detail: orNotFound(bin.caddy)},
 		{ID: "caddyfile", Label: "Caddyfile", OK: fileExists(cfg.Caddyfile), Detail: cfg.Caddyfile},
 		{ID: "certs", Label: "Certificates", OK: certsOk, Detail: certsDetail},
-		{ID: "hosts", Label: fmt.Sprintf("%s → this Mac", cfg.DevHost), OK: hosts, Detail: hostsDetail},
+		{ID: "hosts", Label: fmt.Sprintf("%s → this machine", cfg.DevHost), OK: hosts, Detail: hostsDetail},
 		{ID: "deps", Label: "Dependencies", OK: depsOk, Detail: depsDetail},
 	}
 }

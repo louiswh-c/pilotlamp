@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -21,10 +20,12 @@ import (
 )
 
 const appID = "pilotlamp"
-const version = "0.4.1"
+const version = "0.5.0"
 
 var (
 	isMac      = runtime.GOOS == "darwin"
+	isLinux    = runtime.GOOS == "linux"
+	isWindows  = runtime.GOOS == "windows"
 	home, _    = os.UserHomeDir()
 	cfg        Config
 	state      State
@@ -44,26 +45,10 @@ func openURL(url string) {
 		panel(fmt.Sprintf("-no-browser is set — not opening %s.", url), "info", false)
 		return
 	}
-	var c *exec.Cmd
-	if isMac {
-		args := []string{url}
-		if cfg.Browser != "" {
-			args = []string{"-a", cfg.Browser, url}
-		}
-		c = exec.Command("open", args...)
-	} else {
-		opener := ""
-		if cfg.Browser != "" {
-			opener = which(cfg.Browser)
-		}
-		if opener == "" {
-			opener = which("xdg-open")
-		}
-		if opener == "" {
-			panel(fmt.Sprintf("Open %s in your browser.", url), "info", false)
-			return
-		}
-		c = exec.Command(opener, url)
+	c := openCommand(url)
+	if c == nil {
+		panel(fmt.Sprintf("Open %s in your browser.", url), "info", false)
+		return
 	}
 	if err := c.Start(); err != nil {
 		panel(fmt.Sprintf("Could not open the browser: %v", err), "error", false)
@@ -172,7 +157,7 @@ func openPanel() {
 		openURL(panelURL())
 		return
 	}
-	if !isMac && which("xdg-open") == "" && (cfg.Browser == "" || which(cfg.Browser) == "") {
+	if openCommand(panelURL()) == nil {
 		panel(fmt.Sprintf("Open %s in your browser.", panelURL()), "info", false)
 		return
 	}

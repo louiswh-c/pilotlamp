@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -108,12 +107,8 @@ func notify(msg string) {
 		safe = safe[:160]
 	}
 	title := notifySanitiseRe.ReplaceAllString(cfg.Brand, " ")
-	var c *exec.Cmd
-	if isMac {
-		c = exec.Command("osascript", "-e", fmt.Sprintf(`display notification "%s" with title "%s"`, safe, title))
-	} else if ns := which("notify-send"); ns != "" {
-		c = exec.Command(ns, title, safe) // argv only — nothing to quote
-	} else {
+	c := notifyCommand(title, safe)
+	if c == nil {
 		return
 	}
 	_ = c.Start()

@@ -1,7 +1,8 @@
 # pilotlamp
 
-pilotlamp is a tiny control panel for local front-end work on macOS (and
-Linux — see [LINUX.md](LINUX.md)): one Go
+pilotlamp is a tiny control panel for local front-end work on macOS,
+Linux ([LINUX.md](LINUX.md)) and, experimentally, Windows
+([WINDOWS.md](WINDOWS.md)): one Go
 binary that starts your Vite dev server, puts Caddy in front of it for a
 real `https://` hostname, and shows you plainly what state everything is
 in — with buttons, not terminal windows.
@@ -36,8 +37,9 @@ It is built for the common macOS setup where a front end runs on
 pilotlamp is deliberately narrow. These are the rules it lives by:
 
 - **Reachable only from this machine** (`127.0.0.1`), and only with the
-  access key in the URL — minted fresh at every launch and never written
-  to disk.
+  access key in the URL — six random words, minted fresh at every launch
+  and never written to disk (wrong keys are throttled; the right one
+  never is).
 - **Never touches your code.** It never runs `git pull` and never edits
   files in your repo.
 - **Only ever stops Vite or Caddy** — its own Vite, or one for your repo

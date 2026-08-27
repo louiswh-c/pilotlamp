@@ -1,7 +1,8 @@
 # Installing pilotlamp, step by step
 
-These steps are for macOS; on Linux the flow is the same with a few
-substitutions — read this, then see [LINUX.md](LINUX.md) for the deltas.
+These steps are for macOS. The flow is the same on Linux and Windows
+with a few substitutions — read this, then see [LINUX.md](LINUX.md) or
+[WINDOWS.md](WINDOWS.md) for the deltas.
 
 This takes a bare Mac to a working panel. If you already have Caddy,
 mkcert certificates and an `/etc/hosts` entry from a previous setup, skip

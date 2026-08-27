@@ -15,10 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -174,7 +172,7 @@ func resolvePath() string {
 	var dirs []string
 	seen := map[string]bool{}
 	add := func(s string) {
-		for _, d := range strings.Split(s, ":") {
+		for _, d := range strings.Split(s, string(os.PathListSeparator)) {
 			if d != "" && !seen[d] {
 				seen[d] = true
 				dirs = append(dirs, d)
@@ -197,21 +195,21 @@ func resolvePath() string {
 			}
 		}
 	}
-	add(strings.Join([]string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, "Library/pnpm"), filepath.Join(home, ".local/share/pnpm"), filepath.Join(home, "go/bin"), "/snap/bin", "/usr/bin", "/bin"}, ":"))
-	return strings.Join(dirs, ":")
+	add(strings.Join([]string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, "Library/pnpm"), filepath.Join(home, ".local/share/pnpm"), filepath.Join(home, "go/bin"), "/snap/bin", "/usr/bin", "/bin"}, string(os.PathListSeparator)))
+	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
 func childEnv(extra map[string]string) []string {
 	env := os.Environ()
 	set := func(k, v string) {
-		prefix := k + "="
 		for i, e := range env {
-			if strings.HasPrefix(e, prefix) {
-				env[i] = prefix + v
+			// Windows env names are case-insensitive ("Path"), so match that way.
+			if j := strings.IndexByte(e, '='); j > 0 && strings.EqualFold(e[:j], k) {
+				env[i] = e[:j+1] + v
 				return
 			}
 		}
-		env = append(env, prefix+v)
+		env = append(env, k+"="+v)
 	}
 	set("PATH", searchPath)
 	set("FORCE_COLOR", "0")
@@ -222,10 +220,12 @@ func childEnv(extra map[string]string) []string {
 }
 
 func which(name string) string {
-	for _, d := range strings.Split(searchPath, ":") {
-		p := filepath.Join(d, name)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return p
+	for _, d := range strings.Split(searchPath, string(os.PathListSeparator)) {
+		for _, ext := range execExts {
+			p := filepath.Join(d, name+ext)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && (st.Mode()&0o111 != 0 || ext != "") {
+				return p
+			}
 		}
 	}
 	return ""
@@ -240,37 +240,6 @@ type holder struct {
 	cmd string
 }
 
-func portHolders(port int) []holder {
-	r := runCmd("lsof", []string{"-nP", fmt.Sprintf("-iTCP:%d", port), "-sTCP:LISTEN", "-Fpc"}, "", 8*time.Second)
-	var holders []holder
-	for _, line := range strings.Split(r.stdout, "\n") {
-		if len(line) < 2 {
-			continue
-		}
-		switch line[0] {
-		case 'p':
-			if pid, err := strconv.Atoi(line[1:]); err == nil {
-				holders = append(holders, holder{pid: pid})
-			}
-		case 'c':
-			if len(holders) > 0 {
-				holders[len(holders)-1].cmd = line[1:]
-			}
-		}
-	}
-	return holders
-}
-
-func psField(pid int, field string) string {
-	r := runCmd("ps", []string{"-o", field + "=", "-p", strconv.Itoa(pid)}, "", 3*time.Second)
-	return strings.TrimSpace(r.stdout)
-}
-
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
-}
-
 func describeHolder(pid int, cmd string) string {
 	if pid == 0 {
 		return cmd
@@ -283,30 +252,4 @@ func describeHolder(pid int, cmd string) string {
 		cmd = cmd[:120]
 	}
 	return fmt.Sprintf("pid %d (%s)", pid, cmd)
-}
-
-// terminate: SIGTERM, wait, then SIGKILL. Only ever called on processes
-// identified as Vite.
-func terminate(pid int) bool {
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		return err == syscall.ESRCH
-	}
-	for i := 0; i < 16; i++ {
-		time.Sleep(250 * time.Millisecond)
-		if !alive(pid) {
-			return true
-		}
-	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
-	for i := 0; i < 8; i++ {
-		time.Sleep(250 * time.Millisecond)
-		if !alive(pid) {
-			return true
-		}
-	}
-	return false
-}
-
-func killGroup(pgid int, sig syscall.Signal) {
-	_ = syscall.Kill(-pgid, sig) // already gone is fine
 }

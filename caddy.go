@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -163,7 +162,11 @@ func startCaddy() {
 		setC("starting", "Starting Caddy")
 		if err := startCaddyDirect(); err != nil {
 			setC("failed", fmt.Sprintf("Could not start Caddy: %v", err))
-			panel(fmt.Sprintf("Could not start Caddy: %v — see LINUX.md.", err), "error", true)
+			platformDoc := "LINUX.md"
+			if isWindows {
+				platformDoc = "WINDOWS.md"
+			}
+			panel(fmt.Sprintf("Could not start Caddy: %v — see %s.", err, platformDoc), "error", true)
 			return
 		}
 	} else {
@@ -210,15 +213,16 @@ func startCaddy() {
 		extra = "Last log line: " + tail.Lines[len(tail.Lines)-1]
 	}
 	hint := ""
-	if !isMac {
+	if isLinux {
 		hint = ` If the log mentions "permission denied" for :443, grant the capability once — see LINUX.md.`
 	}
 	panel(fmt.Sprintf("Caddy did not come up within 15 seconds. %s%s", extra, hint), "error", true)
 }
 
 // startCaddyDirect starts Caddy as this user — the Linux path. Binding
-// :443 needs the caddy binary to hold cap_net_bind_service (one setcap,
-// see LINUX.md). No shell is involved anywhere on this path.
+// On Linux, binding :443 needs the caddy binary to hold
+// cap_net_bind_service (one setcap, see LINUX.md); Windows has no
+// low-port restriction. No shell is involved anywhere on this path.
 func startCaddyDirect() error {
 	logf, err := os.OpenFile(cfg.CaddyLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
@@ -229,7 +233,7 @@ func startCaddyDirect() error {
 	c.Env = childEnv(nil)
 	c.Stdout = logf
 	c.Stderr = logf
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setDetached(c)
 	if err := c.Start(); err != nil {
 		return err
 	}
@@ -315,11 +319,10 @@ func stopCaddy() {
 			}
 		} else if pid > 1 {
 			panel("Caddy did not respond to a graceful stop — ending it by its pidfile.", "warn", false)
-			_ = syscall.Kill(pid, syscall.SIGTERM)
-			time.Sleep(2 * time.Second)
-			if alive(pid) {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
+			terminate(pid)
+		} else if isWindows {
+			panel("Caddy did not respond to a graceful stop — ending caddy.exe.", "warn", false)
+			runCmd("taskkill", []string{"/IM", "caddy.exe", "/F"}, "", 10*time.Second)
 		}
 		ok = waitCaddyDown(20)
 	}

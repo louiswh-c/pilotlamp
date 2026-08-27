@@ -14,7 +14,9 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
 ## Security charter — keep every one of these true
 
 1. The server binds to `127.0.0.1` only. Never `0.0.0.0`, never a hostname.
-2. The access token is ephemeral: minted per launch, held only in process
+2. The access token is ephemeral: minted per launch (six random words
+   from the embedded EFF short list, ~62 bits, with a wrong-key throttle
+   that never delays the correct key), held only in process
    memory and the URL the panel itself opens. It is never written to disk,
    save for a transient user-only (0600) browser-launch redirect file that
    is deleted seconds after opening — it exists so the token never appears
@@ -64,10 +66,14 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
 - Keep the JSON shapes of `/api/status`, `/api/logs` and `/api/sessions` in
   step with `public/index.html` — the page is the only consumer.
 
-## Linux
+## Platforms
 
-Linux is supported (see LINUX.md): Caddy starts directly as the user
-(setcap for :443), notifications via notify-send, browser via xdg-open.
-`ps` and `lsof` must be installed for inspection and the Sessions view.
-For quick testing, point a config at a scratch repo with a fake `pnpm` on
-PATH and use `curl` with the `X-Panel-Token` from the startup banner.
+macOS is primary. Linux is supported (LINUX.md): Caddy starts directly
+as the user (setcap for :443), notify-send, xdg-open; `ps` and `lsof`
+required. Windows is experimental (WINDOWS.md): taskkill/netstat/one
+static PowerShell query; no notifications; Sessions view degraded.
+Platform-specific process control lives in proc_unix.go and
+proc_windows.go — keep the two in step, and keep everything in them
+argv-array exec. For quick testing, point a config at a scratch repo
+with a fake `pnpm` on PATH and use `curl` with the `X-Panel-Token` from
+the startup banner.

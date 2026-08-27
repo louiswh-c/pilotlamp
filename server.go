@@ -16,11 +16,11 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,12 +31,50 @@ import (
 //go:embed public/index.html
 var pageHTML string
 
+// newToken mints a human-readable access key: six words from the EFF
+// short list, e.g. "acorn-lilac-vivid-crane-ozone-tulip". That is ~62 bits
+// of entropy — combined with the wrong-key throttle below, far beyond any
+// loopback brute force — and far friendlier to read, say, or retype than
+// 64 hex characters.
 func newToken() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		fatal(fmt.Sprintf("Could not generate an access token: %v", err))
+	words := make([]string, 6)
+	max := big.NewInt(int64(len(wordList)))
+	for i := range words {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			fatal(fmt.Sprintf("Could not generate an access token: %v", err))
+		}
+		words[i] = wordList[n.Int64()]
 	}
-	return hex.EncodeToString(b)
+	return strings.Join(words, "-")
+}
+
+// Wrong-key throttle: after repeated failures, wrong keys are refused for
+// a while. Correct keys are never delayed, so a hostile local process
+// cannot lock the real user out — only its own guessing.
+var badKeys = struct {
+	mu    sync.Mutex
+	times []time.Time
+}{}
+
+func keyThrottled() bool {
+	badKeys.mu.Lock()
+	defer badKeys.mu.Unlock()
+	cutoff := time.Now().Add(-10 * time.Minute)
+	kept := badKeys.times[:0]
+	for _, t := range badKeys.times {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	badKeys.times = kept
+	return len(badKeys.times) >= 20
+}
+
+func noteBadKey() {
+	badKeys.mu.Lock()
+	badKeys.times = append(badKeys.times, time.Now())
+	badKeys.mu.Unlock()
 }
 
 func safeEqual(a, b string) bool {
@@ -176,6 +214,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// 3) The page itself: token in the query string.
 	if r.Method == "GET" && r.URL.Path == "/" {
 		if !safeEqual(r.URL.Query().Get("t"), token) {
+			if r.URL.Query().Has("t") {
+				noteBadKey()
+			}
 			sendHTML(w, 403, tokenlessPage(r.URL.Query().Has("t")))
 			return
 		}
@@ -183,8 +224,17 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4) API: token header on everything.
+	// 4) API: token header on everything. Wrong keys are throttled; the
+	// correct key is never delayed.
 	if !safeEqual(r.Header.Get("X-Panel-Token"), token) {
+		if keyThrottled() {
+			time.Sleep(250 * time.Millisecond)
+			sendJSON(w, 429, errBody{"too many wrong keys — wait a few minutes"})
+			return
+		}
+		if r.Header.Get("X-Panel-Token") != "" {
+			noteBadKey()
+		}
 		sendJSON(w, 401, errBody{"missing or wrong token"})
 		return
 	}
