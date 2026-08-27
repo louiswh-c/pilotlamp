@@ -1,0 +1,14 @@
+{
+  "repoDir": "~/dev/my-app",
+  "devHost": "dev.myapp.test",
+  "vitePort": 4000,
+  "startScript": "dev",
+  "caddyfile": "~/.pilotlamp/Caddyfile",
+  "caddyLog": "~/.pilotlamp/caddy.log",
+  "caddyPidfile": "~/.pilotlamp/caddy.pid",
+  "brand": "My app",
+  "panelPort": 4747,
+  "browser": "",
+  "notifications": true,
+  "stopOnQuit": true
+}

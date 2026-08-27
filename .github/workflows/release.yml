@@ -1,0 +1,27 @@
+# Builds macOS binaries and attaches them to the GitHub release
+# whenever a v* tag is pushed.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Build
+        run: |
+          GOARCH=arm64 go build -ldflags "-s -w" -o pilotlamp-darwin-arm64 .
+          GOARCH=amd64 go build -ldflags "-s -w" -o pilotlamp-darwin-amd64 .
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            pilotlamp-darwin-arm64 pilotlamp-darwin-amd64 \
+            --title "$GITHUB_REF_NAME" --generate-notes

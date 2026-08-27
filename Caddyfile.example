@@ -1,0 +1,6 @@
+# Copy to ~/.pilotlamp/Caddyfile and edit the hostname and the two
+# certificate paths (full paths — Caddy does not expand ~).
+dev.myapp.test {
+	tls /Users/YOURNAME/.pilotlamp/dev.myapp.test.pem /Users/YOURNAME/.pilotlamp/dev.myapp.test-key.pem
+	reverse_proxy 127.0.0.1:4000
+}

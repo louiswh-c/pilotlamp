@@ -50,8 +50,20 @@ pilotlamp is deliberately narrow. These are the rules it lives by:
 go install github.com/louiswh-c/pilotlamp@latest
 ```
 
-Or clone and `go build` — it's a single stdlib-only module with the UI
-embedded in the binary.
+Or grab a prebuilt binary from the
+[releases page](https://github.com/louiswh-c/pilotlamp/releases), or
+clone and `go build` (or `make build`) — it's a single stdlib-only
+module with the UI embedded in the binary.
+
+**Setting up a Mac from scratch** (Caddy, mkcert certificates, the
+`/etc/hosts` entry)? The full step-by-step is in
+[INSTALL.md](INSTALL.md). Starter files: 
+[config.example.json](config.example.json) and
+[Caddyfile.example](Caddyfile.example).
+
+**Forking for your team or other tooling** (baked-in config, a private
+Homebrew tap, swapping Vite/pnpm/Caddy for something else)? See
+[FORKING.md](FORKING.md).
 
 ## Configure
 
