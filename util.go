@@ -182,16 +182,22 @@ func resolvePath() string {
 		}
 	}
 	add(os.Getenv("PATH"))
+	shell := ""
 	if isMac && fileExists("/bin/zsh") {
+		shell = "/bin/zsh"
+	} else if !isMac && fileExists("/bin/bash") {
+		shell = "/bin/bash"
+	}
+	if shell != "" {
 		for _, flags := range []string{"-lic", "-lc"} {
-			r := runCmd("/bin/zsh", []string{flags, `printf "%s" "$PATH"`}, "", 6*time.Second)
+			r := runCmd(shell, []string{flags, `printf "%s" "$PATH"`}, "", 6*time.Second)
 			if r.code == 0 && r.stdout != "" {
 				lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
 				add(lines[len(lines)-1])
 			}
 		}
 	}
-	add(strings.Join([]string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, "Library/pnpm"), filepath.Join(home, ".local/share/pnpm"), "/usr/bin", "/bin"}, ":"))
+	add(strings.Join([]string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, "Library/pnpm"), filepath.Join(home, ".local/share/pnpm"), filepath.Join(home, "go/bin"), "/snap/bin", "/usr/bin", "/bin"}, ":"))
 	return strings.Join(dirs, ":")
 }
 

@@ -98,7 +98,7 @@ var notifySanitiseRe = regexp.MustCompile(`[^\w\s.,:;()\-/'’—–]`)
 var spacesRe = regexp.MustCompile(`\s+`)
 
 func notify(msg string) {
-	if !isMac || !cfg.Notifications {
+	if !cfg.Notifications {
 		return
 	}
 	// Only plain characters reach the AppleScript string literal.
@@ -108,7 +108,14 @@ func notify(msg string) {
 		safe = safe[:160]
 	}
 	title := notifySanitiseRe.ReplaceAllString(cfg.Brand, " ")
-	c := exec.Command("osascript", "-e", fmt.Sprintf(`display notification "%s" with title "%s"`, safe, title))
+	var c *exec.Cmd
+	if isMac {
+		c = exec.Command("osascript", "-e", fmt.Sprintf(`display notification "%s" with title "%s"`, safe, title))
+	} else if ns := which("notify-send"); ns != "" {
+		c = exec.Command(ns, title, safe) // argv only — nothing to quote
+	} else {
+		return
+	}
 	_ = c.Start()
 	go func() { _ = c.Wait() }() // notifications are best-effort
 }

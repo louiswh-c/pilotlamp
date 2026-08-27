@@ -181,8 +181,8 @@ func allListeners() []listener {
 
 var claudeCmdRe = regexp.MustCompile(`(^|/)claude( |$)`)
 
-func isClaudeCmd(c string) bool  { return claudeCmdRe.MatchString(c) }
-func isCursorCmd(c string) bool  { return strings.Contains(c, "Cursor.app") }
+func isClaudeCmd(c string) bool { return claudeCmdRe.MatchString(c) }
+func isCursorCmd(c string) bool { return strings.Contains(c, "Cursor.app") }
 func isDevServerCmd(c string) bool {
 	base := c
 	if f := strings.Fields(c); len(f) > 0 {

@@ -18,10 +18,13 @@ jobs:
         run: |
           GOARCH=arm64 go build -ldflags "-s -w" -o pilotlamp-darwin-arm64 .
           GOARCH=amd64 go build -ldflags "-s -w" -o pilotlamp-darwin-amd64 .
+          GOOS=linux GOARCH=amd64 go build -ldflags "-s -w" -o pilotlamp-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -ldflags "-s -w" -o pilotlamp-linux-arm64 .
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             pilotlamp-darwin-arm64 pilotlamp-darwin-amd64 \
+            pilotlamp-linux-amd64 pilotlamp-linux-arm64 \
             --title "$GITHUB_REF_NAME" --generate-notes

@@ -1,6 +1,7 @@
 # pilotlamp
 
-pilotlamp is a tiny control panel for local front-end work on macOS: one Go
+pilotlamp is a tiny control panel for local front-end work on macOS (and
+Linux — see [LINUX.md](LINUX.md)): one Go
 binary that starts your Vite dev server, puts Caddy in front of it for a
 real `https://` hostname, and shows you plainly what state everything is
 in — with buttons, not terminal windows.
@@ -20,7 +21,8 @@ It is built for the common macOS setup where a front end runs on
   `pnpm install --frozen-lockfile` first.
 - **Starts and stops Caddy** — validates the Caddyfile, then starts
   `caddy run` as admin (macOS asks for your password, since :443 is
-  privileged). Stopping goes through Caddy's admin API; no password.
+  privileged; on Linux it runs as you, after a one-time `setcap` grant).
+  Stopping goes through Caddy's admin API; no password.
 - **Four views** — Simple (buttons and a one-line summary), Status (live
   state and pre-flight checks: repo, pnpm, caddy, Caddyfile, certificates,
   `/etc/hosts`, dependencies), Logs (raw Vite, Caddy and panel output),

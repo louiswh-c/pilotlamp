@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -158,34 +160,37 @@ func startCaddy() {
 		return
 	}
 	if !isMac {
-		setC("failed", "Starting Caddy with an admin prompt only works on macOS")
-		panel("Starting Caddy with an admin-password prompt only works on macOS.", "error", false)
-		return
-	}
-
-	setC("starting", "Waiting for your admin password")
-	panel("macOS is asking for your admin password so Caddy can use port 443.", "info", false)
-	// The root shell redirect below follows symlinks — caddyLog must stay in
-	// a user-owned directory (the default ~/.pilotlamp is).
-	cmd := fmt.Sprintf("nohup %s run --config %s --pidfile %s > %s 2>&1 &", shq(bin.caddy), shq(cfg.Caddyfile), shq(cfg.CaddyPidfile), shq(cfg.CaddyLog))
-	r := adminShell(cmd, 0)
-	if r.code != 0 {
-		errText := strings.TrimSpace(stripANSI(r.stderr))
-		if errText == "" {
-			errText = strings.TrimSpace(stripANSI(r.stdout))
+		setC("starting", "Starting Caddy")
+		if err := startCaddyDirect(); err != nil {
+			setC("failed", fmt.Sprintf("Could not start Caddy: %v", err))
+			panel(fmt.Sprintf("Could not start Caddy: %v — see LINUX.md.", err), "error", true)
+			return
 		}
-		if strings.Contains(errText, "-128") || strings.Contains(strings.ToLower(errText), "cancel") {
-			setC("stopped", "Password prompt cancelled")
-			panel("Cancelled — Caddy was not started.", "warn", false)
-		} else {
-			setC("failed", "Could not start Caddy — see Logs → Panel")
-			panelLog.push("osascript: "+errText, "error")
-			if len(errText) > 200 {
-				errText = errText[:200]
+	} else {
+		setC("starting", "Waiting for your admin password")
+		panel("macOS is asking for your admin password so Caddy can use port 443.", "info", false)
+		// The root shell redirect below follows symlinks — caddyLog must stay in
+		// a user-owned directory (the default ~/.pilotlamp is).
+		cmd := fmt.Sprintf("nohup %s run --config %s --pidfile %s > %s 2>&1 &", shq(bin.caddy), shq(cfg.Caddyfile), shq(cfg.CaddyPidfile), shq(cfg.CaddyLog))
+		r := adminShell(cmd, 0)
+		if r.code != 0 {
+			errText := strings.TrimSpace(stripANSI(r.stderr))
+			if errText == "" {
+				errText = strings.TrimSpace(stripANSI(r.stdout))
 			}
-			panel(fmt.Sprintf("Starting Caddy failed: %s", errText), "error", true)
+			if strings.Contains(errText, "-128") || strings.Contains(strings.ToLower(errText), "cancel") {
+				setC("stopped", "Password prompt cancelled")
+				panel("Cancelled — Caddy was not started.", "warn", false)
+			} else {
+				setC("failed", "Could not start Caddy — see Logs → Panel")
+				panelLog.push("osascript: "+errText, "error")
+				if len(errText) > 200 {
+					errText = errText[:200]
+				}
+				panel(fmt.Sprintf("Starting Caddy failed: %s", errText), "error", true)
+			}
+			return
 		}
-		return
 	}
 
 	setC("starting", "Waiting for Caddy to come up")
@@ -204,7 +209,32 @@ func startCaddy() {
 	if len(tail.Lines) > 0 {
 		extra = "Last log line: " + tail.Lines[len(tail.Lines)-1]
 	}
-	panel(fmt.Sprintf("Caddy did not come up within 15 seconds. %s", extra), "error", true)
+	hint := ""
+	if !isMac {
+		hint = ` If the log mentions "permission denied" for :443, grant the capability once — see LINUX.md.`
+	}
+	panel(fmt.Sprintf("Caddy did not come up within 15 seconds. %s%s", extra, hint), "error", true)
+}
+
+// startCaddyDirect starts Caddy as this user — the Linux path. Binding
+// :443 needs the caddy binary to hold cap_net_bind_service (one setcap,
+// see LINUX.md). No shell is involved anywhere on this path.
+func startCaddyDirect() error {
+	logf, err := os.OpenFile(cfg.CaddyLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer logf.Close()
+	c := exec.Command(bin.caddy, "run", "--config", cfg.Caddyfile, "--pidfile", cfg.CaddyPidfile)
+	c.Env = childEnv(nil)
+	c.Stdout = logf
+	c.Stderr = logf
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go func() { _ = c.Wait() }()
+	return nil
 }
 
 func waitCaddyDown(polls int) bool {
@@ -269,18 +299,27 @@ func stopCaddy() {
 	caddy.set("stopping", "Stopping Caddy")
 	caddy.mu.Unlock()
 	ok := caddyGracefulStop()
-	if !ok && isMac {
+	if !ok {
 		pid := 0
 		if raw, err := os.ReadFile(cfg.CaddyPidfile); err == nil {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
 		}
 		// Fallback: end the Caddy process itself. Only Caddy is ever targeted
 		// (by its pidfile, or by exact name).
-		panel("Caddy did not respond to a graceful stop — macOS will ask for your admin password to end it.", "warn", false)
-		if pid > 1 {
-			adminShell(fmt.Sprintf("kill %d", pid), 0)
-		} else {
-			adminShell("pkill -x caddy", 0)
+		if isMac {
+			panel("Caddy did not respond to a graceful stop — macOS will ask for your admin password to end it.", "warn", false)
+			if pid > 1 {
+				adminShell(fmt.Sprintf("kill %d", pid), 0)
+			} else {
+				adminShell("pkill -x caddy", 0)
+			}
+		} else if pid > 1 {
+			panel("Caddy did not respond to a graceful stop — ending it by its pidfile.", "warn", false)
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+			time.Sleep(2 * time.Second)
+			if alive(pid) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
 		}
 		ok = waitCaddyDown(20)
 	}

@@ -30,10 +30,12 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
    command, path, port, or argument from a request. If a new action is
    needed, add a named entry; do not add a generic "run" endpoint.
 4. Commands run via `exec.Command` with argument arrays, never a shell. The
-   single exception is the Caddy start command passed to `osascript` with
-   administrator privileges — that string is built only from `config.json`
-   paths validated in `loadConfig` and quoted with `shq`/`asStr`. Keep that
-   validation if you touch it.
+   single exception, on macOS only, is the Caddy start command passed to
+   `osascript` with administrator privileges — that string is built only
+   from `config.json` paths validated in `loadConfig` and quoted with
+   `shq`/`asStr`; keep that validation if you touch it. On Linux, Caddy is
+   started directly as the user, so no shell exists anywhere in the
+   program.
 5. Only Vite and Caddy are ever killed. Vite is identified by its process
    group (ours) or by a command line containing both `vite` and `repoDir`
    (started elsewhere). Caddy is stopped through its admin API; the fallback
@@ -60,8 +62,10 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
 - Keep the JSON shapes of `/api/status`, `/api/logs` and `/api/sessions` in
   step with `public/index.html` — the page is the only consumer.
 
-## Testing without a Mac
+## Linux
 
-Everything except the Caddy start (which needs `osascript`) also runs on
-Linux. Point a config at a scratch repo with a fake `pnpm` on PATH, and use
-`curl` with the `X-Panel-Token` printed in the startup banner.
+Linux is supported (see LINUX.md): Caddy starts directly as the user
+(setcap for :443), notifications via notify-send, browser via xdg-open.
+`ps` and `lsof` must be installed for inspection and the Sessions view.
+For quick testing, point a config at a scratch repo with a fake `pnpm` on
+PATH and use `curl` with the `X-Panel-Token` from the startup banner.

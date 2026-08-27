@@ -91,10 +91,10 @@ func configFile(explicit string) string {
 }
 
 var (
-	hostRe       = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
-	badPathRe    = regexp.MustCompile("[\"\\\\`$\n\r]")
-	badBrowserRe = regexp.MustCompile("[\"\\\\\n\r]")
-	caddyAdminRe = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost):\d{2,5}$`)
+	hostRe        = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
+	badPathRe     = regexp.MustCompile("[\"\\\\`$\n\r]")
+	badBrowserRe  = regexp.MustCompile("[\"\\\\\n\r]")
+	caddyAdminRe  = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost):\d{2,5}$`)
 	startScriptRe = regexp.MustCompile(`^[A-Za-z0-9:_-]+$`)
 )
 

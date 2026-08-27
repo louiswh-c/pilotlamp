@@ -21,7 +21,7 @@ import (
 )
 
 const appID = "pilotlamp"
-const version = "0.3.1"
+const version = "0.4.0"
 
 var (
 	isMac      = runtime.GOOS == "darwin"
@@ -40,19 +40,31 @@ func panelURL() string {
 }
 
 func openURL(url string) {
-	if !isMac {
-		panel(fmt.Sprintf("Open %s in your browser.", url), "info", false)
-		return
-	}
 	if noBrowser {
 		panel(fmt.Sprintf("-no-browser is set — not opening %s.", url), "info", false)
 		return
 	}
-	args := []string{url}
-	if cfg.Browser != "" {
-		args = []string{"-a", cfg.Browser, url}
+	var c *exec.Cmd
+	if isMac {
+		args := []string{url}
+		if cfg.Browser != "" {
+			args = []string{"-a", cfg.Browser, url}
+		}
+		c = exec.Command("open", args...)
+	} else {
+		opener := ""
+		if cfg.Browser != "" {
+			opener = which(cfg.Browser)
+		}
+		if opener == "" {
+			opener = which("xdg-open")
+		}
+		if opener == "" {
+			panel(fmt.Sprintf("Open %s in your browser.", url), "info", false)
+			return
+		}
+		c = exec.Command(opener, url)
 	}
-	c := exec.Command("open", args...)
 	if err := c.Start(); err != nil {
 		panel(fmt.Sprintf("Could not open the browser: %v", err), "error", false)
 		return
@@ -156,8 +168,12 @@ func main() {
 // handed a user-only (0600) redirect file instead, deleted shortly after,
 // so the token touches disk only transiently and unreadably to others.
 func openPanel() {
-	if !isMac || noBrowser {
+	if noBrowser {
 		openURL(panelURL())
+		return
+	}
+	if !isMac && which("xdg-open") == "" && (cfg.Browser == "" || which(cfg.Browser) == "") {
+		panel(fmt.Sprintf("Open %s in your browser.", panelURL()), "info", false)
 		return
 	}
 	f, err := os.CreateTemp("", "pilotlamp-launch-*.html")
