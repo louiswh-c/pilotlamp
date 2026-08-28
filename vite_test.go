@@ -13,11 +13,11 @@ func TestIsRepoVite(t *testing.T) {
 	}
 	no := []string{
 		"",
-		"invite-daemon --home /Users/dev/my-app",                  // "vite" only as a substring
-		"node /Users/dev/my-app-old/node_modules/.bin/vite",       // neighbouring checkout
-		"/Users/dev/my-app/node_modules/.bin/eslint --fix",        // right repo, not Vite
-		"nc -l 4000",                                              // unrelated port holder
-		"ruby /tmp/vitesse.rb --path /Users/dev/my-app/",          // basename is not vite
+		"invite-daemon --home /Users/dev/my-app", // "vite" only as a substring
+		"node /Users/dev/my-app-old/node_modules/.bin/vite", // neighbouring checkout
+		"/Users/dev/my-app/node_modules/.bin/eslint --fix",  // right repo, not Vite
+		"nc -l 4000", // unrelated port holder
+		"ruby /tmp/vitesse.rb --path /Users/dev/my-app/", // basename is not vite
 	}
 	for _, cmd := range yes {
 		r := repo
