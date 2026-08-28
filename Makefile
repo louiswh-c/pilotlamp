@@ -7,4 +7,10 @@ install:
 run: build
 	./pilotlamp
 
-.PHONY: build install run
+# needs: go install golang.org/x/vuln/cmd/govulncheck@latest
+audit:
+	go vet ./...
+	GOOS=windows go vet ./...
+	govulncheck ./...
+
+.PHONY: build install run audit
