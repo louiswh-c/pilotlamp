@@ -171,7 +171,7 @@ func loadState(file string) State {
 }
 
 func saveState(file string, s State) {
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		fmt.Fprintf(os.Stderr, "Could not create %s: %v\n", filepath.Dir(file), err)
 		return
 	}
