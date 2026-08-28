@@ -224,7 +224,8 @@ func startCaddy() {
 // cap_net_bind_service (one setcap, see LINUX.md); Windows has no
 // low-port restriction. No shell is involved anywhere on this path.
 func startCaddyDirect() error {
-	logf, err := os.OpenFile(cfg.CaddyLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	// 0600 to match the state file: the log carries dev-site request lines.
+	logf, err := os.OpenFile(cfg.CaddyLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
