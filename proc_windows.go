@@ -74,12 +74,20 @@ func terminate(pid int) bool {
 
 func portHolders(port int) []holder {
 	r := runCmd("netstat", []string{"-ano", "-p", "tcp"}, "", 10*time.Second)
-	suffix := fmt.Sprintf(":%d", port)
 	var out []holder
 	seen := map[int]bool{}
 	for _, line := range strings.Split(r.stdout, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 5 || f[0] != "TCP" || f[3] != "LISTENING" || !strings.HasSuffix(f[1], suffix) {
+		if len(f) < 5 || f[0] != "TCP" || f[3] != "LISTENING" {
+			continue
+		}
+		// Compare the local-address port numerically: a ":4000" suffix
+		// test would also match :14000.
+		colon := strings.LastIndexByte(f[1], ':')
+		if colon < 0 {
+			continue
+		}
+		if p, err := strconv.Atoi(f[1][colon+1:]); err != nil || p != port {
 			continue
 		}
 		pid, err := strconv.Atoi(f[4])
