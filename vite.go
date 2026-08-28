@@ -2,14 +2,14 @@ package main
 
 // Vite lifecycle. The only processes ever killed here are the Vite we
 // started (by its process group) or a Vite for this repo started elsewhere
-// (identified by a command line containing both "vite" and the repo path).
-// Anything else holding the port is reported and left alone.
+// (identified by isRepoVite: a vite executable argument plus the repo path
+// as a whole path segment). Anything else holding the port is reported and
+// left alone.
 
 import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,7 +47,46 @@ var viteInspCache = struct {
 	v  viteInsp
 }{}
 
-var viteRe = regexp.MustCompile(`(?i)vite`)
+// isRepoVite reports whether cmdline is a Vite serving repoDir. Both tests
+// are stricter than the old substring match, which would have marked a
+// process like "invite" as killable, or matched a neighbouring checkout
+// such as "…/my-app-old" when repoDir is "…/my-app".
+func isRepoVite(cmdline, repoDir string) bool {
+	return hasViteArg(cmdline) && hasPathSegment(cmdline, repoDir)
+}
+
+// hasViteArg: some argument's basename must be a vite executable. Vite
+// shows up in ps output as ".../node_modules/.bin/vite" (basename "vite")
+// or as node running ".../vite/bin/vite.js"; Windows adds vite.exe/.cmd.
+func hasViteArg(cmdline string) bool {
+	for _, arg := range strings.Fields(cmdline) {
+		base := strings.Trim(arg, `"'`)
+		if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+			base = base[i+1:]
+		}
+		switch strings.ToLower(base) {
+		case "vite", "vite.js", "vite.mjs", "vite.cjs", "vite.exe", "vite.cmd":
+			return true
+		}
+	}
+	return false
+}
+
+// hasPathSegment: dir must appear in cmdline as a whole path, i.e. followed
+// by a path separator, whitespace, a closing quote, or the end of the line.
+func hasPathSegment(cmdline, dir string) bool {
+	for from := 0; ; {
+		i := strings.Index(cmdline[from:], dir)
+		if i < 0 {
+			return false
+		}
+		end := from + i + len(dir)
+		if end == len(cmdline) || strings.ContainsRune("/\\ \t\"'", rune(cmdline[end])) {
+			return true
+		}
+		from += i + 1
+	}
+}
 
 func inspectVite(fresh bool) viteInsp {
 	viteInspCache.mu.Lock()
@@ -80,7 +119,7 @@ func inspectVite(fresh bool) viteInsp {
 			switch {
 			case ourPid != 0 && inSameTree(h.pid, ourPid):
 				value = viteInsp{kind: "ours", pid: h.pid, cmd: cmd}
-			case viteRe.MatchString(cmd) && strings.Contains(cmd, cfg.RepoDir):
+			case isRepoVite(cmd, cfg.RepoDir):
 				value = viteInsp{kind: "external", pid: h.pid, cmd: cmd}
 			default:
 				value = viteInsp{kind: "conflict", pid: h.pid, cmd: cmd}
@@ -104,8 +143,7 @@ func invalidateViteInsp() {
 // belongs to a Vite for this repo — guards against pid reuse between
 // inspection and kill.
 func stillRepoVite(pid int) bool {
-	cmd := psField(pid, "command")
-	return viteRe.MatchString(cmd) && strings.Contains(cmd, cfg.RepoDir)
+	return isRepoVite(psField(pid, "command"), cfg.RepoDir)
 }
 
 func startVite() {
