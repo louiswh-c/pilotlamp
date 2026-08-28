@@ -4,8 +4,8 @@ package main
 // macOS admin-password prompt (osascript "with administrator privileges").
 // The command string is built only from config.json paths, which are
 // validated on load — nothing from a request ever reaches it. Stopping goes
-// through Caddy's admin API (no password); the fallback kills only the pid
-// from Caddy's own pidfile, or `pkill -x caddy`.
+// through Caddy's admin API (no password); the only fallback kills the pid
+// from Caddy's own pidfile, after re-checking that pid is still a Caddy.
 
 import (
 	"fmt"
@@ -241,6 +241,22 @@ func startCaddyDirect() error {
 	return nil
 }
 
+// stillCaddy re-confirms, immediately before signalling, that a pid still
+// runs a caddy binary — the same identity bar stillRepoVite sets for Vite.
+// Guards against the pidfile outliving Caddy and the pid being reused.
+func stillCaddy(pid int) bool {
+	f := strings.Fields(psField(pid, "command"))
+	if len(f) == 0 {
+		return false
+	}
+	base := strings.Trim(f[0], `"`)
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.ToLower(base)
+	return base == "caddy" || base == "caddy.exe"
+}
+
 func waitCaddyDown(polls int) bool {
 	for i := 0; i < polls; i++ {
 		s := inspectCaddy()
@@ -304,27 +320,19 @@ func stopCaddy() {
 	caddy.mu.Unlock()
 	ok := caddyGracefulStop()
 	if !ok {
+		// Fallback: end only the pid from Caddy's own pidfile, re-checked to
+		// still be a Caddy so a reused pid is never signalled. No kill by
+		// name (pkill/taskkill /IM would reach Caddys that are not ours) and
+		// no admin prompt (the password is for starting Caddy only).
 		pid := 0
 		if raw, err := os.ReadFile(cfg.CaddyPidfile); err == nil {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
 		}
-		// Fallback: end the Caddy process itself. Only Caddy is ever targeted
-		// (by its pidfile, or by exact name).
-		if isMac {
-			panel("Caddy did not respond to a graceful stop — macOS will ask for your admin password to end it.", "warn", false)
-			if pid > 1 {
-				adminShell(fmt.Sprintf("kill %d", pid), 0)
-			} else {
-				adminShell("pkill -x caddy", 0)
-			}
-		} else if pid > 1 {
+		if pid > 1 && stillCaddy(pid) {
 			panel("Caddy did not respond to a graceful stop — ending it by its pidfile.", "warn", false)
 			terminate(pid)
-		} else if isWindows {
-			panel("Caddy did not respond to a graceful stop — ending caddy.exe.", "warn", false)
-			runCmd("taskkill", []string{"/IM", "caddy.exe", "/F"}, "", 10*time.Second)
+			ok = waitCaddyDown(20)
 		}
-		ok = waitCaddyDown(20)
 	}
 	caddy.mu.Lock()
 	if ok {

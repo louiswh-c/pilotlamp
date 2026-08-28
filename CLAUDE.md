@@ -41,9 +41,10 @@ actions), `vite.go`, `caddy.go`, `status.go` (checks/summary),
    started directly as the user, so no shell exists anywhere in the
    program.
 5. Only Vite and Caddy are ever killed. Vite is identified by its process
-   group (ours) or by a command line containing both `vite` and `repoDir`
-   (started elsewhere). Caddy is stopped through its admin API; the fallback
-   kills only the pid from Caddy's own pidfile or `pkill -x caddy`. Anything
+   group (ours) or by a command line with a `vite` executable argument and
+   `repoDir` as a whole path segment (started elsewhere). Caddy is stopped
+   through its admin API; the only fallback kills the pid from Caddy's own
+   pidfile, re-checked to still be a Caddy — never a kill by name. Anything
    else holding a port is reported and left alone. Do not "fix" a port
    conflict by killing whatever is there. The Sessions view is strictly
    read-only (ps + lsof) and must never gain kill powers.
