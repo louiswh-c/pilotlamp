@@ -142,7 +142,15 @@ func main() {
 	panel("Panel started.", "info", false)
 	openPanel(true)
 
-	srv := &http.Server{Handler: http.HandlerFunc(handler)}
+	// Requests are small JSON or static files and actions run in their own
+	// goroutines, so tight read timeouts cannot cut anything legitimate off.
+	// No WriteTimeout: log responses can be slow on a loaded machine.
+	srv := &http.Server{
+		Handler:           http.HandlerFunc(handler),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fatal(fmt.Sprintf("The panel stopped unexpectedly: %v", err))
 	}
